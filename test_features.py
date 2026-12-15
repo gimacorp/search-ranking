@@ -69,3 +69,21 @@ class TestText(unittest.TestCase):
         self.assertEqual(x["txt_number_recall"].to_list(), [1, 0, 0])
         self.assertEqual(x["txt_ratio"][0], 100)
         self.assertEqual(x["txt_phrase"][2], 0)
+
+
+class TestHistory(unittest.TestCase):
+    def test_strictly_earlier_events_in_same_day(self):
+        from history import previous_impressions
+
+        x = pl.DataFrame({
+            "search_id": list("abcde"),
+            "item_id": ["x"] * 5,
+            "day": [1, 1, 1, 1, 2],
+            "item_age_days": [4.01, 4, 4, 4.02, 5],
+            "query": ["a", "a", "a", "b", "a"],
+            "pctr": [0.25, 0.1, 0.2, 0.9, 0.8],
+        })
+        history = previous_impressions(x)
+        self.assertAlmostEqual(history["prev_pctr_shift"][0], 0.1)
+        self.assertEqual(history["prev_same_recent"].to_list(), [1, 0, 0, 0, 0])
+        self.assertTrue(previous_impressions(x.head(3)).equals(history.head(3)))

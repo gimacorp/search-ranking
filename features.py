@@ -2,13 +2,16 @@
 
 import polars as pl
 
+from history import previous_impressions
+
 
 def read_searches(path, *, train: bool) -> pl.DataFrame:
     df = pl.read_csv(
         path, infer_schema_length=50_000,
         schema_overrides={k: pl.String for k in ("search_id", "item_id", "query", "title")},
     )
-    # Вырожденные выдачи дают нулевой градиент QuerySoftMax.
+    # Любой показ важен для истории. В метрику входят только выдачи с действиями.
+    df = df.hstack(previous_impressions(df))
     if train:
         df = df.filter(pl.col("target").max().over("search_id") > 0)
     df = df.sort(["day", "search_id", "item_id"])
