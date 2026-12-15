@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+.DS_Store
+*.csv
+*.csv.gz
+*.parquet
+*.cbm
+catboost_info/
+data/
+output/
+submission*.txt
