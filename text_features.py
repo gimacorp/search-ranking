@@ -1,6 +1,7 @@
 """Сходство запроса с заголовком и контекст остальных заголовков в выдаче."""
 
 from collections import Counter
+from functools import lru_cache
 from itertools import groupby
 from math import log
 from operator import itemgetter
@@ -8,7 +9,7 @@ import re
 
 import numpy as np
 import polars as pl
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process
 
 
 # «GTX750-Ti» и «gtx 750 ti» дают одинаковые токены. Числа сравниваем целиком.
@@ -69,16 +70,87 @@ def _search_features(query: str, titles: list[str]):
         )
 
 
+_STOP = {"для", "на", "из", "с", "по", "и", "к", "в", "от", "под", "купить", "продам"}
+_TRANS = str.maketrans(dict(zip(
+    "абвгдежзийклмнопрстуфхцчшщъыьэюя",
+    "a b v g d e zh z i i k l m n o p r s t u f h ts ch sh shch _ i _ e yu ya".split(),
+    strict=True,
+)))
+_ALIAS = {
+    "айфон": "iphone", "самсунг": "samsung", "макбук": "macbook",
+    "пс": "ps", "плейстейшен": "ps", "playstation": "ps", "иксбокс": "xbox",
+    "пк": "pc", "бмв": "bmw", "гб": "gb", "тб": "tb", "про": "pro",
+}
+_SOFT_NAMES = ["soft_recall", "soft_precision", "soft_f1", "soft_idf", "soft_distinct",
+          "soft_missed", "soft_bigram", "soft_sorted", "soft_numeric"]
+
+
+@lru_cache(maxsize=80_000)
+def _key(token):
+    return _ALIAS.get(token) or token.translate(_TRANS).replace("_", "")
+
+
+def _transliterated(text):
+    words = _tokens(text)
+    return list(dict.fromkeys(_key(w) for w in words if w not in _STOP)) or [""]
+
+
+def _number_gap(q, t):
+    # Ближайшая к запросу модель, размер или год. Отдельный код при отсутствии чисел.
+    if not q:
+        return -1
+    numbers = [int(w) for w in t if w.isdecimal()]
+    return min((abs(a - b) / max(1, a, b) for a in q for b in numbers), default=2)
+
+
+def _soft_matches(query, titles):
+    q = _transliterated(query)
+    tokens = [_transliterated(t) for t in titles]
+    flat = [word for t in tokens for word in t]
+    offsets = np.cumsum([0] + [len(t) for t in tokens[:-1]])
+
+    # Матрица сходства всех слов выдачи с запросом. Степень уменьшает вклад
+    # случайных частичных совпадений. Для чисел нужно точное совпадение.
+    similarity = (process.cdist(q, flat, scorer=fuzz.ratio, score_cutoff=55) * 0.01) ** 3
+    for row, word in zip(similarity, q):
+        if word.isdecimal():
+            row[:] = row == 1
+        if not word:
+            row[:] = 0
+    # Для каждого слова запроса оставляем лучшее соответствие в каждом заголовке.
+    matches = np.maximum.reduceat(similarity, offsets, axis=1)
+    weight = np.sqrt([min(10, len(w)) for w in q])
+    recall = weight @ matches / max(1, weight.sum())
+    precision = np.add.reduceat(similarity.max(axis=0), offsets) / np.diff(np.r_[offsets, len(flat)])
+    f1 = 2 * precision * recall / (precision + recall + 1e-6)
+
+    idf = np.log((1 + len(titles)) / (1 + matches.sum(axis=1)))
+    weighted = (weight * idf) @ matches / max(1, (weight * idf).sum())
+    distinct = (idf[:, None] * matches).max(axis=0)
+    missed = (idf[:, None] * (matches.max(axis=1, keepdims=True) - matches)).max(axis=0)
+
+    pairs = set(zip(q, q[1:]))
+    bigram = [len(pairs.intersection(zip(t, t[1:]))) for t in tokens]
+    q_text = " ".join(q)
+    sorted_ratio = [fuzz.token_sort_ratio(q_text, " ".join(t)) if q_text else 0 for t in tokens]
+    nums = [int(w) for w in q if w.isdecimal()]
+    gap = [_number_gap(nums, t) for t in tokens]
+    return np.column_stack([recall, precision, f1, weighted, distinct, missed, bigram, sorted_ratio, gap])
+
+
 def text_features(df: pl.DataFrame) -> pl.DataFrame:
     """Принимает смежные строки каждой выдачи. Сохраняет порядок строк."""
     rows = df.select("search_id", "query", "title").iter_rows()
     values = np.empty((len(df), len(_NAMES)), dtype=np.float32)
+    soft = np.empty((len(df), len(_SOFT_NAMES)), dtype=np.float32)
     start = 0
     for _, group in groupby(rows, key=itemgetter(0)):
         batch = list(group)
         query = batch[0][1] or ""
         end = start + len(batch)
-        values[start:end] = list(_search_features(query, [t or "" for _, _, t in batch]))
+        titles = [t or "" for _, _, t in batch]
+        values[start:end] = list(_search_features(query, titles))
+        soft[start:end] = _soft_matches(query, titles)
         start = end
 
     result = pl.DataFrame(values, schema=_NAMES, orient="row")
@@ -89,4 +161,10 @@ def text_features(df: pl.DataFrame) -> pl.DataFrame:
         (scores - scores.max().over(df["search_id"])).name.suffix("_gap"),
         (pl.col("title_len") - pl.col("title_len").mean().over(df["search_id"])).alias("len_diff"),
     )
-    return result.select(pl.all().name.prefix("txt_"))
+    scores = pl.col("soft_f1", "soft_idf")
+    g = df["search_id"]
+    aligned = pl.DataFrame(soft, schema=_SOFT_NAMES, orient="row").with_columns(
+        (scores - scores.max().over(g)).name.suffix("_gap"),
+        ((scores - scores.mean().over(g)) / (scores.std(ddof=0).over(g) + 0.05)).name.suffix("_z"),
+    )
+    return result.select(pl.all().name.prefix("txt_")).hstack(aligned)

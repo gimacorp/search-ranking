@@ -71,6 +71,19 @@ class TestText(unittest.TestCase):
         self.assertEqual(x["txt_phrase"][2], 0)
 
 
+    def test_transliteration_and_sizes(self):
+        from text_features import text_features
+
+        df = pl.DataFrame({
+            "search_id": ["x", "x"],
+            "query": ["айфон 15"] * 2,
+            "title": ["iPhone 15", "iPhone 14"],
+        })
+        x = text_features(df)
+        self.assertGreater(x["soft_idf"][0], x["soft_idf"][1])
+        self.assertEqual(x["soft_numeric"][0], 0)
+
+
 class TestHistory(unittest.TestCase):
     def test_strictly_earlier_events_in_same_day(self):
         from history import previous_impressions
