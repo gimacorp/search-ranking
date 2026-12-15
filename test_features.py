@@ -37,3 +37,20 @@ class TestFeatures(unittest.TestCase):
         a = numeric_features(self.df.head(3))
         b = numeric_features(self.df.reverse()).reverse().head(3)
         self.assertTrue(a.equals(b))
+
+
+class TestPeers(unittest.TestCase):
+    def test_shared_word_excludes_self(self):
+        from peers import peer_features
+
+        df = pl.DataFrame({
+            "search_id": ["s", "s", "t"],
+            "title": ["Стол стол", "стол", "стол"],
+            "price": [300, 200, 100],
+            "pctr": [0.5, 0.1, 0.9],
+        })
+        x = peer_features(df)
+        self.assertEqual(x["peer_count"].to_list(), [2, 2, 1])
+        self.assertAlmostEqual(x["peer_mean"][0], -1 / 3, places=5)
+        self.assertAlmostEqual(x["peer_mean"][1], 1 / 3, places=5)
+        self.assertEqual(x["peer_mean"][2], 0)
