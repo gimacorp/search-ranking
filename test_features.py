@@ -54,3 +54,18 @@ class TestPeers(unittest.TestCase):
         self.assertAlmostEqual(x["peer_mean"][0], -1 / 3, places=5)
         self.assertAlmostEqual(x["peer_mean"][1], 1 / 3, places=5)
         self.assertEqual(x["peer_mean"][2], 0)
+
+
+class TestText(unittest.TestCase):
+    def test_missing_text_and_model_numbers(self):
+        from text_features import text_features
+
+        df = pl.DataFrame({
+            "search_id": [0, 0, 1],
+            "query": ["gtx750 ti", "gtx750 ti", None],
+            "title": ["GTX 750-Ti", "GTX 7500", None],
+        })
+        x = text_features(df)
+        self.assertEqual(x["txt_number_recall"].to_list(), [1, 0, 0])
+        self.assertEqual(x["txt_ratio"][0], 100)
+        self.assertEqual(x["txt_phrase"][2], 0)
