@@ -1,0 +1,39 @@
+import unittest
+
+import polars as pl
+
+from features import numeric_features
+
+
+class TestFeatures(unittest.TestCase):
+    def setUp(self):
+        self.df = pl.DataFrame({
+            "search_id": ["s", "s", "s", "t"],
+            "category": [10] * 4,
+            "price": [100, 100, 300, 0],
+            "pctr": [0.25, 0.15, 0.20, 0.2],
+            "item_age_days": [4.0, 9.0, 3.5, 0.5],
+            "user_known": [1] * 4,
+            "user_history_present": [1] * 4,
+            "user_views_7d": [12] * 4,
+            "user_item_views_7d": [0, 1, 0, 0],
+            "user_logcat_views_7d": [5] * 4,
+            "user_logcat_view_share_7d": [5 / 12] * 4,
+            "user_item_hours_since_view": [None, 23.0, None, None],
+            "user_logcat_hours_since_view": [21.0] * 4,
+            "user_logcat_median_view_price_7d": [100] * 4,
+            "price_vs_user_logcat_median_7d": [0.0, 0.0, 1.0986, None],
+        })
+
+    def test_competitors(self):
+        x = numeric_features(self.df)
+        self.assertEqual(x["price_count"].to_list(), [2, 2, 1, 1])
+        self.assertEqual(x["age_nearest"].to_list()[:3], [0.5, 5, 0.5])
+        self.assertEqual(x["seen_in_search"].to_list(), [1, 1, 1, 0])
+        self.assertEqual(x["ctr_z"][3], 0)
+        self.assertTrue(x.select(pl.all().is_finite().all()).row(0).count(False) == 0)
+
+    def test_search_isolation(self):
+        a = numeric_features(self.df.head(3))
+        b = numeric_features(self.df.reverse()).reverse().head(3)
+        self.assertTrue(a.equals(b))
