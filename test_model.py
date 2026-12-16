@@ -40,3 +40,15 @@ class TestOutput(unittest.TestCase):
     def test_duplicate_pair(self):
         with self.assertRaises(pl.exceptions.ComputeError):
             align(self.keys, self.keys.with_columns(item_id=pl.lit("x")), np.arange(3))
+
+
+class TestCombination(unittest.TestCase):
+    def test_center_within_search(self):
+        from model import combine
+
+        groups = pl.Series([0, 0, 1, 1])
+        past = np.array([0.0, 1.0, 1.0, 0.0])
+        daily = np.array([0.0, 3.0, 4.0, 3.0])
+        repeat = np.array([False, True, True, True])
+        expected = [0.0, 4.0, 4.0, 3.0]
+        np.testing.assert_allclose(combine(past, daily, repeat, groups), expected)

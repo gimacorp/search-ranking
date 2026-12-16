@@ -2,16 +2,27 @@
 
 import polars as pl
 
+from daily import daily_features
 from history import previous_impressions
 
 
-def read_searches(path, *, train: bool) -> pl.DataFrame:
-    df = pl.read_csv(
+def read_csv(path) -> pl.DataFrame:
+    return pl.read_csv(
         path, infer_schema_length=50_000,
         schema_overrides={k: pl.String for k in ("search_id", "item_id", "query", "title")},
     )
-    # Любой показ важен для истории. В метрику входят только выдачи с действиями.
-    df = df.hstack(previous_impressions(df))
+
+
+def context(df: pl.DataFrame, batch: bool) -> pl.DataFrame:
+    # Признаки видят все показы, включая выдачи без действий.
+    clean = df.drop("target", strict=False)
+    past = previous_impressions(clean)
+    return past.hstack(daily_features(clean)) if batch else past
+
+
+def read_searches(path, *, train: bool, batch: bool = False) -> pl.DataFrame:
+    df = read_csv(path)
+    df = df.hstack(context(df, batch))
     if train:
         df = df.filter(pl.col("target").max().over("search_id") > 0)
     df = df.sort(["day", "search_id", "item_id"])

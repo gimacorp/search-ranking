@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 
 from features import read_searches
-from model import fit_predict, make_features
+from model import make_features, rank
 
 KEYS = ["search_id", "item_id"]
 
@@ -32,26 +32,35 @@ def align(template: pl.DataFrame, keys: pl.DataFrame, scores: np.ndarray) -> pl.
     return answer
 
 
-def generate(data_dir: Path, output: Path, threads: int):
+def generate(data_dir: Path, output: Path, threads: int, mode="batch", past_output=None):
+    batch = mode == "batch"
+    if past_output and (not batch or output.resolve() == past_output.resolve()):
+        raise ValueError("Для --past-output нужен режим batch и отдельный путь")
     train_path = csv_path(data_dir, "train")
     test_path = csv_path(data_dir, "test")
     sample_path = csv_path(data_dir, "sample_submission")
     template = pl.read_csv(sample_path, columns=KEYS, schema_overrides={k: pl.String for k in KEYS})
     print("Подготовка обучающей выборки", flush=True)
-    train = read_searches(train_path, train=True)
+    train = read_searches(train_path, train=True, batch=batch)
     features = make_features(train)
     labels = train.select("search_id", "target")
     del train
     print(f"Обучающих строк {features.height}, признаков {features.width}", flush=True)
-    test = read_searches(test_path, train=False)
+    test = read_searches(test_path, train=False, batch=batch)
     candidates = make_features(test)
     keys = test.select(KEYS)
     del test
-    scores = fit_predict(labels, features, candidates, threads)
-    answer = align(template, keys, scores)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    answer.write_csv(output)
-    print(f"{output} — {answer.height} пар, {answer['search_id'].n_unique()} выдач")
+    scores = rank(labels, features, candidates, keys["search_id"], threads)
+
+    def write(name, path):
+        answer = align(template, keys, scores[name])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        answer.write_csv(path)
+        print(f"{path} — {answer.height} пар, {answer['search_id'].n_unique()} выдач")
+
+    write(mode, output)
+    if past_output:
+        write("past", past_output)
 
 
 if __name__ == "__main__":
@@ -59,5 +68,8 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--output", type=Path, default=Path("output/submission.csv"))
     parser.add_argument("--threads", type=int, default=6)
+    parser.add_argument("--mode", choices=["batch", "past"], default="batch",
+                        help="Весь день или только предыдущие показы")
+    parser.add_argument("--past-output", type=Path, help="Дополнительный CSV для режима past")
     args = parser.parse_args()
-    generate(args.data_dir, args.output, args.threads)
+    generate(args.data_dir, args.output, args.threads, args.mode, args.past_output)
