@@ -117,3 +117,29 @@ class TestPrices(unittest.TestCase):
         self.assertGreater(signals["cost_density"][1], signals["cost_density"][2])
         self.assertEqual(signals.row(3), (0.0,) * signals.width)
         self.assertTrue(all(signals.select(pl.all().is_finite().all()).row(0)))
+
+
+class TestDaily(unittest.TestCase):
+    def test_scope_and_permutation(self):
+        from daily import daily_features
+
+        frame = pl.DataFrame({
+            "day": [1, 1, 1, 1, 2],
+            "search_id": ["s", "s", "t", "u", "v"],
+            "item_id": ["x", "y", "x", "x", "x"],
+            "pctr": [0.1, 0.2, 0.3, 0.5, 0.9],
+            "item_age_days": [2, 3, 2.1, 2.2, 3],
+            "query": ["a", "a", "b", "b", "c"],
+            "user_views_7d": [1, 1, 2, 1, 1],
+            "user_logcat_views_7d": [1] * 5,
+            "user_logcat_median_view_price_7d": [100] * 5,
+        }, strict=False)
+        x = daily_features(frame)
+        self.assertEqual(x["day_count"].to_list(), [3, -999, 3, 3, -999])
+        self.assertEqual(x["context_count"][0], 2)
+        self.assertAlmostEqual(x["day_other"][0], 0.4)
+        self.assertEqual(x["context_other"][0], 0.5)
+        self.assertEqual(x["day_repeat_share"][0], 0.5)
+        changed = frame.with_columns(target=pl.lit(3)).reverse()
+        self.assertTrue(daily_features(changed).reverse().equals(x))
+        self.assertTrue(daily_features(frame.head(2))["day_count"].eq(-999).all())
