@@ -9,3 +9,5 @@ catboost_info/
 data/
 output/
 submission*.txt
+cache/
+*.npy
