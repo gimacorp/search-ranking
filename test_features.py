@@ -99,3 +99,21 @@ class TestHistory(unittest.TestCase):
         self.assertAlmostEqual(history["prev_pctr_shift"][0], 0.1)
         self.assertEqual(history["prev_same_recent"].to_list(), [1, 0, 0, 0, 0])
         self.assertTrue(previous_impressions(x.head(3)).equals(history.head(3)))
+
+
+class TestPrices(unittest.TestCase):
+    def test_nearby_prices_and_singleton(self):
+        from prices import price_context
+
+        x = pl.DataFrame({
+            "search_id": [1, 1, 1, 2],
+            "price": [250, 250, 3000, 0],
+            "pctr": [0.8, 0.3, 0.1, 0.2],
+            "soft_f1_z": [0.0] * 4,
+            "soft_idf_z": [0.0] * 4,
+            "user_logcat_median_view_price_7d": [250, 250, 250, None],
+        })
+        signals = price_context(x)
+        self.assertGreater(signals["cost_density"][1], signals["cost_density"][2])
+        self.assertEqual(signals.row(3), (0.0,) * signals.width)
+        self.assertTrue(all(signals.select(pl.all().is_finite().all()).row(0)))
