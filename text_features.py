@@ -3,7 +3,7 @@
 from collections import Counter
 from functools import lru_cache
 from itertools import groupby
-from math import log
+from math import fsum, log
 from operator import itemgetter
 import re
 
@@ -18,7 +18,7 @@ _NAMES = [
     "query_len", "title_len", "title_words", "title_caps", "title_latin",
     "query_numbers", "title_numbers", "number_recall", "number_extra",
     "recall", "precision", "prefix_recall", "idf_recall", "first_token",
-    "phrase", "ratio", "partial", "sorted_ratio", "duplicates", "centrality",
+    "substring", "ratio", "partial", "sorted_ratio", "duplicates", "centrality",
     "new", "original",
 ]
 
@@ -46,7 +46,7 @@ def _search_features(query: str, titles: list[str]):
     frequency = Counter(k for title in keys for k in title)
     # Внутри выдачи редкое слово запроса лучше выделяет подходящие объявления.
     idf = {k: 1 + log((len(titles) + 1) / (1 + frequency[k])) for k in q_keys}
-    norm = sum(idf.values()) or 1
+    norm = fsum(idf.values()) or 1
 
     for raw, tokens, text, stems in zip(titles, tokenized, normalized, keys):
         title = set(tokens)
@@ -59,7 +59,7 @@ def _search_features(query: str, titles: list[str]):
             sum(w.isascii() and w.isalpha() for w in tokens),
             len(q_digits), len(digits), len(q_digits & digits) / max(1, len(q_digits)),
             len(digits - q_digits), overlap / max(1, len(q)), overlap / max(1, len(title)),
-            len(matched) / max(1, len(q_keys)), sum(idf[k] for k in matched) / norm,
+            len(matched) / max(1, len(q_keys)), fsum(idf[k] for k in matched) / norm,
             bool(words and words[0] in title), bool(q_text and q_text in text),
             fuzz.ratio(q_text, text) if q_text else 0,
             fuzz.partial_ratio(q_text, text) if q_text else 0,

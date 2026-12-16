@@ -31,7 +31,7 @@ class TestFeatures(unittest.TestCase):
         self.assertEqual(x["age_nearest"].to_list()[:3], [0.5, 5, 0.5])
         self.assertEqual(x["seen_in_search"].to_list(), [1, 1, 1, 0])
         self.assertEqual(x["ctr_z"][3], 0)
-        self.assertTrue(x.select(pl.all().is_finite().all()).row(0).count(False) == 0)
+        self.assertTrue(all(x.select(pl.all().is_finite().all()).row(0)))
 
     def test_search_isolation(self):
         a = numeric_features(self.df.head(3))
@@ -68,8 +68,7 @@ class TestText(unittest.TestCase):
         x = text_features(df)
         self.assertEqual(x["txt_number_recall"].to_list(), [1, 0, 0])
         self.assertEqual(x["txt_ratio"][0], 100)
-        self.assertEqual(x["txt_phrase"][2], 0)
-
+        self.assertEqual(x["txt_substring"][2], 0)
 
     def test_transliteration_and_sizes(self):
         from text_features import text_features

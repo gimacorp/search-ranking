@@ -42,7 +42,8 @@ def _group_features(df: pl.DataFrame) -> pl.DataFrame:
         peer_suffix=other_ctr(c("title").str.slice(-10)),
         peer_title=other_ctr("title"),
     )
-    return by_word.hstack(by_title).cast(pl.Float32)
+    # Убираем погрешность суммирования у нуля до разбиения признаков на бины.
+    return by_word.hstack(by_title).select(pl.all().round(10)).cast(pl.Float32)
 
 
 def peer_features(df: pl.DataFrame) -> pl.DataFrame:
