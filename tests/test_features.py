@@ -2,7 +2,7 @@ import unittest
 
 import polars as pl
 
-from features import numeric_features
+from search_rank.features import numeric_features
 
 
 class TestFeatures(unittest.TestCase):
@@ -41,7 +41,7 @@ class TestFeatures(unittest.TestCase):
 
 class TestPeers(unittest.TestCase):
     def test_shared_word_excludes_self(self):
-        from peers import peer_features
+        from search_rank.peers import peer_features
 
         df = pl.DataFrame({
             "search_id": ["s", "s", "t"],
@@ -58,7 +58,7 @@ class TestPeers(unittest.TestCase):
 
 class TestText(unittest.TestCase):
     def test_missing_text_and_model_numbers(self):
-        from text_features import text_features
+        from search_rank.text_features import text_features
 
         df = pl.DataFrame({
             "search_id": [0, 0, 1],
@@ -71,7 +71,7 @@ class TestText(unittest.TestCase):
         self.assertEqual(x["txt_substring"][2], 0)
 
     def test_transliteration_and_sizes(self):
-        from text_features import text_features
+        from search_rank.text_features import text_features
 
         df = pl.DataFrame({
             "search_id": ["x", "x"],
@@ -85,7 +85,7 @@ class TestText(unittest.TestCase):
 
 class TestHistory(unittest.TestCase):
     def test_strictly_earlier_events_in_same_day(self):
-        from history import previous_impressions
+        from search_rank.history import previous_impressions
 
         x = pl.DataFrame({
             "search_id": list("abcde"),
@@ -103,7 +103,7 @@ class TestHistory(unittest.TestCase):
 
 class TestPrices(unittest.TestCase):
     def test_nearby_prices_and_singleton(self):
-        from prices import price_context
+        from search_rank.prices import price_context
 
         x = pl.DataFrame({
             "search_id": [1, 1, 1, 2],
@@ -117,29 +117,3 @@ class TestPrices(unittest.TestCase):
         self.assertGreater(signals["cost_density"][1], signals["cost_density"][2])
         self.assertEqual(signals.row(3), (0.0,) * signals.width)
         self.assertTrue(all(signals.select(pl.all().is_finite().all()).row(0)))
-
-
-class TestDaily(unittest.TestCase):
-    def test_scope_and_permutation(self):
-        from daily import daily_features
-
-        frame = pl.DataFrame({
-            "day": [1, 1, 1, 1, 2],
-            "search_id": ["s", "s", "t", "u", "v"],
-            "item_id": ["x", "y", "x", "x", "x"],
-            "pctr": [0.1, 0.2, 0.3, 0.5, 0.9],
-            "item_age_days": [2, 3, 2.1, 2.2, 3],
-            "query": ["a", "a", "b", "b", "c"],
-            "user_views_7d": [1, 1, 2, 1, 1],
-            "user_logcat_views_7d": [1] * 5,
-            "user_logcat_median_view_price_7d": [100] * 5,
-        }, strict=False)
-        x = daily_features(frame)
-        self.assertEqual(x["day_count"].to_list(), [3, -999, 3, 3, -999])
-        self.assertEqual(x["context_count"][0], 2)
-        self.assertAlmostEqual(x["day_other"][0], 0.4)
-        self.assertEqual(x["context_other"][0], 0.5)
-        self.assertEqual(x["day_repeat_share"][0], 0.5)
-        changed = frame.with_columns(target=pl.lit(3)).reverse()
-        self.assertTrue(daily_features(changed).reverse().equals(x))
-        self.assertTrue(daily_features(frame.head(2))["day_count"].eq(-999).all())

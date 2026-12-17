@@ -4,7 +4,7 @@ import numpy as np
 import polars as pl
 import torch
 
-from listwise import SearchNet, batches, list_weights, normalize
+from search_rank.listwise import SearchNet, batches, list_weights, normalize
 
 
 class TestListwise(unittest.TestCase):

@@ -11,3 +11,14 @@ output/
 submission*.txt
 cache/
 *.npy
+
+*.py[cod]
+*.zip
+*.safetensors
+*.pt
+*.log
+.pytest_cache/
+.ruff_cache/
+.coverage
+.env
+pack_submission.py

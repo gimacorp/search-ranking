@@ -3,7 +3,7 @@
 import numpy as np
 import polars as pl
 
-from language import codes
+from search_rank.language import codes
 
 SIMILARITY = [
     "semantic", "sem_z", "sem_gap", "sem_rank", "sem_near", "sem_central", "sem_central_z",

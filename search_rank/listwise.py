@@ -5,7 +5,7 @@ import polars as pl
 import torch
 from torch import nn
 
-from metrics import ideal_dcg
+from search_rank.metrics import ideal_dcg
 
 
 def _columns(train: pl.DataFrame, candidates: pl.DataFrame):

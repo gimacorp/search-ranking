@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import polars as pl
 
-from metrics import ndcg_by_search
+from search_rank.metrics import ndcg_by_search
 
 
 class TestNDCG(unittest.TestCase):

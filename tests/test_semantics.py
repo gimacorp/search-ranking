@@ -6,8 +6,8 @@ from unittest.mock import patch
 import numpy as np
 import polars as pl
 
-from language import cache_path, codes
-from semantics import semantic_features
+from search_rank.language import cache_path, codes
+from search_rank.semantics import semantic_features
 
 
 def mock_encode(texts, device):
@@ -31,7 +31,7 @@ class TestSemantics(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp)
             self.assertNotEqual(cache_path(df, cache), cache_path(df.reverse(), cache))
-            with patch("language.encode", side_effect=mock_encode) as encoder:
+            with patch("search_rank.language.encode", side_effect=mock_encode) as encoder:
                 codes(df, cache, "cpu")
                 output = semantic_features(df, features, cache, "cpu")
                 self.assertEqual(encoder.call_count, 3)
