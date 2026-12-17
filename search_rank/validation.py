@@ -4,35 +4,38 @@ import numpy as np
 import polars as pl
 
 from search_rank.baseline import fold, rank
+from search_rank.ensemble import combine, fit_independent, price_signal
 from search_rank.metrics import ndcg_by_search
 
 
-def evaluate(labels, scores):
-    per_query = {k: ndcg_by_search(labels, p)["ndcg"].to_numpy() for k, p in scores.items()}
-    delta = per_query["V4"] - per_query["pctr"]
-    result = {"queries": len(delta), **{k: a.mean() for k, a in per_query.items()}}
-    result["lift"] = delta.mean()
-    result["lift_se"] = delta.std(ddof=1) / np.sqrt(len(delta))
-    return result, per_query
+def metrics(values, day):
+    delta = values["V5"] - values["V4"]
+    return {
+        "day": str(day), "queries": len(delta),
+        **{k: float(np.mean(x)) for k, x in values.items()},
+        "gain": float(np.mean(delta)),
+        "gain_se": float(np.std(delta, ddof=1) / np.sqrt(len(delta))),
+    }
 
 
-def validate(data, threads, days=(2, 3, 4)):
-    records, scores = [], []
+def validate(data, vectors, threads, days):
+    records, parts = [], []
     for day in days:
-        train, candidates, labels = fold(data, day)
         print(f"Обучение до дня {day - 2} включительно, проверка на дне {day}", flush=True)
-        result, per_query = evaluate(labels, rank(train, candidates, threads))
-        records.append({"day": str(day), **result})
-        scores.append(per_query)
-        print(f"V4 — {result['V4']:.7f}, выдач {result['queries']}", flush=True)
-        del train, candidates, labels
-    if len(records) == 1:
-        return pl.DataFrame(records)
-    # Выдачи имеют равные веса, число выдач в проверочных днях различается.
-    all_scores = {k: np.concatenate([s[k] for s in scores]) for k in scores[0]}
-    diff = all_scores["V4"] - all_scores["pctr"]
-    records.append({
-        "day": "all", "queries": len(diff), **{k: x.mean() for k, x in all_scores.items()},
-        "lift": diff.mean(), "lift_se": diff.std(ddof=1) / np.sqrt(len(diff)),
-    })
+        train, candidates, labels = fold(data, day)
+        baseline = rank(train, candidates, threads)
+        expert = fit_independent(train, candidates, threads)
+        # Порядок строк в prepare — сначала день, затем search_id и item_id.
+        pos = int((data.keys["day"] < day).sum())
+        change = price_signal(train, candidates, vectors[:len(train.keys)],
+                              vectors[pos:pos + len(labels)], threads)
+        scores = combine(baseline, change, expert, candidates.features)
+        values = {k: ndcg_by_search(labels, v)["ndcg"].to_numpy() for k, v in scores.items()}
+        records.append(metrics(values, day))
+        parts.append(values)
+        print(records[-1], flush=True)
+        del train, candidates
+    if len(parts) > 1:
+        pooled = {k: np.concatenate([part[k] for part in parts]) for k in parts[0]}
+        records.append(metrics(pooled, "all"))
     return pl.DataFrame(records)
